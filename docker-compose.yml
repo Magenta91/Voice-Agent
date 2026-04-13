@@ -1,0 +1,107 @@
+version: '3.8'
+
+services:
+  stt-service:
+    build:
+      context: ./services/stt_service
+      dockerfile: Dockerfile
+    container_name: stt-service
+    ports:
+      - "8001:8001"
+    env_file:
+      - .env
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  intent-service:
+    build:
+      context: ./services/intent_service
+      dockerfile: Dockerfile
+    container_name: intent-service
+    ports:
+      - "8002:8002"
+    env_file:
+      - .env
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  tool-service:
+    build:
+      context: ./services/tool_service
+      dockerfile: Dockerfile
+    container_name: tool-service
+    ports:
+      - "8003:8003"
+    env_file:
+      - .env
+    volumes:
+      - ./output:/app/output
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  memory-service:
+    build:
+      context: ./services/memory_service
+      dockerfile: Dockerfile
+    container_name: memory-service
+    ports:
+      - "8004:8004"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  orchestrator:
+    build:
+      context: ./orchestrator
+      dockerfile: Dockerfile
+    container_name: orchestrator
+    ports:
+      - "8005:8005"
+    env_file:
+      - .env
+    depends_on:
+      - stt-service
+      - intent-service
+      - tool-service
+      - memory-service
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8005/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    container_name: gateway
+    ports:
+      - "8000:8000"
+    depends_on:
+      - orchestrator
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  ui:
+    build:
+      context: ./ui
+      dockerfile: Dockerfile
+    container_name: ui
+    ports:
+      - "8501:8501"
+    depends_on:
+      - gateway
