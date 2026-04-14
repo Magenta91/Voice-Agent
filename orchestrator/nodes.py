@@ -8,10 +8,6 @@ from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
-def get_client():
-    """Get Groq client instance"""
-    return Groq(api_key=os.getenv("GROQ_API_KEY"))
-
 # Service URLs
 STT_SERVICE = "http://stt-service:8001"
 INTENT_SERVICE = "http://intent-service:8002"
@@ -248,7 +244,17 @@ You performed the following actions:
 
 Generate a natural, friendly response summarizing what you did. Be concise and conversational."""
 
-        client = get_client()
+        # Workaround for Groq SDK bug
+        from groq import Groq
+        import groq._base_client
+        original_init = groq._base_client.SyncHttpxClientWrapper.__init__
+        def patched_init(self, *args, **kwargs):
+            kwargs.pop('proxies', None)
+            return original_init(self, *args, **kwargs)
+        groq._base_client.SyncHttpxClientWrapper.__init__ = patched_init
+        
+        client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+        
         response = client.chat.completions.create(
             model="llama-3.3-70b-versatile",
             messages=[

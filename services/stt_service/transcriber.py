@@ -6,10 +6,6 @@ import tempfile
 
 logger = logging.getLogger(__name__)
 
-def get_client():
-    """Get Groq client instance"""
-    return Groq(api_key=os.getenv("GROQ_API_KEY"))
-
 async def transcribe_audio(audio_bytes: bytes, filename: str) -> dict:
     """
     Transcribe audio using Groq Whisper API
@@ -35,7 +31,21 @@ async def transcribe_audio(audio_bytes: bytes, filename: str) -> dict:
     try:
         logger.info(f"Calling Groq Whisper API: model=whisper-large-v3")
         
-        client = get_client()
+        # Workaround for Groq SDK bug with proxies parameter
+        # Import and patch before creating client
+        from groq import Groq
+        import groq._base_client
+        
+        # Monkey patch to remove proxies from kwargs
+        original_init = groq._base_client.SyncHttpxClientWrapper.__init__
+        def patched_init(self, *args, **kwargs):
+            kwargs.pop('proxies', None)  # Remove proxies if present
+            return original_init(self, *args, **kwargs)
+        groq._base_client.SyncHttpxClientWrapper.__init__ = patched_init
+        
+        # Now create client normally
+        client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+        
         with open(tmp_path, "rb") as audio_file:
             transcription = client.audio.transcriptions.create(
                 file=(filename, audio_file.read()),

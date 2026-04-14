@@ -5,10 +5,6 @@ from file_ops import validate_path
 
 logger = logging.getLogger(__name__)
 
-def get_client():
-    """Get Groq client instance"""
-    return Groq(api_key=os.getenv("GROQ_API_KEY"))
-
 async def generate_code(filename: str, description: str, language: str = None) -> dict:
     """
     Generate code using Groq LLaMA and save to file
@@ -48,7 +44,17 @@ async def generate_code(filename: str, description: str, language: str = None) -
 
 Return ONLY the code, no explanations, no markdown formatting."""
 
-        client = get_client()
+        # Workaround for Groq SDK bug
+        from groq import Groq
+        import groq._base_client
+        original_init = groq._base_client.SyncHttpxClientWrapper.__init__
+        def patched_init(self, *args, **kwargs):
+            kwargs.pop('proxies', None)
+            return original_init(self, *args, **kwargs)
+        groq._base_client.SyncHttpxClientWrapper.__init__ = patched_init
+        
+        client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+        
         response = client.chat.completions.create(
             model="llama-3.3-70b-versatile",
             messages=[

@@ -6,10 +6,6 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-def get_client():
-    """Get Groq client instance"""
-    return Groq(api_key=os.getenv("GROQ_API_KEY"))
-
 async def summarize_text(content: str, filename: Optional[str] = None) -> dict:
     """
     Summarize text using Groq LLaMA
@@ -32,7 +28,17 @@ async def summarize_text(content: str, filename: Optional[str] = None) -> dict:
 
 Provide a clear, brief summary."""
 
-        client = get_client()
+        # Workaround for Groq SDK bug
+        from groq import Groq
+        import groq._base_client
+        original_init = groq._base_client.SyncHttpxClientWrapper.__init__
+        def patched_init(self, *args, **kwargs):
+            kwargs.pop('proxies', None)
+            return original_init(self, *args, **kwargs)
+        groq._base_client.SyncHttpxClientWrapper.__init__ = patched_init
+        
+        client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+        
         response = client.chat.completions.create(
             model="llama-3.3-70b-versatile",
             messages=[

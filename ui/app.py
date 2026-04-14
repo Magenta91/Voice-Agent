@@ -18,6 +18,14 @@ if "session_id" not in st.session_state:
 
 if "history" not in st.session_state:
     st.session_state.history = []
+    # Fetch existing history from memory service
+    try:
+        response = httpx.get(f"{GATEWAY_URL}/memory/{st.session_state.session_id}", timeout=5.0)
+        if response.status_code == 200:
+            data = response.json()
+            st.session_state.history = data.get("entries", [])
+    except:
+        pass  # If fetch fails, start with empty history
 
 if "awaiting_confirmation" not in st.session_state:
     st.session_state.awaiting_confirmation = False
@@ -25,8 +33,23 @@ if "awaiting_confirmation" not in st.session_state:
 if "pending_request" not in st.session_state:
     st.session_state.pending_request = None
 
+if "history_loaded" not in st.session_state:
+    st.session_state.history_loaded = False
+
 # Constants
 GATEWAY_URL = "http://gateway:8000"
+
+def fetch_history():
+    """Fetch history from memory service"""
+    try:
+        response = httpx.get(f"{GATEWAY_URL}/memory/{st.session_state.session_id}", timeout=5.0)
+        if response.status_code == 200:
+            data = response.json()
+            st.session_state.history = data.get("entries", [])
+            return True
+    except:
+        pass
+    return False
 
 # Title
 st.title("🎤 VoiceAgent")
@@ -36,30 +59,45 @@ st.markdown("Voice-controlled AI agent for file creation, code generation, and m
 with st.sidebar:
     st.header("Session History")
     
-    if st.button("Clear Session", type="secondary"):
-        try:
-            response = httpx.delete(f"{GATEWAY_URL}/memory/{st.session_state.session_id}", timeout=10.0)
-            if response.status_code == 200:
-                st.session_state.history = []
-                st.session_state.awaiting_confirmation = False
-                st.session_state.pending_request = None
-                st.success("Session cleared!")
+    col1, col2 = st.columns(2)
+    with col1:
+        if st.button("🔄 Refresh", type="secondary"):
+            if fetch_history():
+                st.success("History refreshed!")
                 st.rerun()
-        except Exception as e:
-            st.error(f"Failed to clear session: {str(e)}")
+            else:
+                st.warning("No history found")
+    
+    with col2:
+        if st.button("🗑️ Clear", type="secondary"):
+            try:
+                response = httpx.delete(f"{GATEWAY_URL}/memory/{st.session_state.session_id}", timeout=10.0)
+                if response.status_code == 200:
+                    st.session_state.history = []
+                    st.session_state.awaiting_confirmation = False
+                    st.session_state.pending_request = None
+                    st.success("Session cleared!")
+                    st.rerun()
+            except Exception as e:
+                st.error(f"Failed to clear: {str(e)}")
     
     st.markdown("---")
     
     # Display history
     if st.session_state.history:
+        st.write(f"**Total entries:** {len(st.session_state.history)}")
         for idx, entry in enumerate(reversed(st.session_state.history)):
-            with st.expander(f"#{len(st.session_state.history) - idx}: {entry['transcription'][:30]}..."):
-                st.write(f"**Intents:** {', '.join(entry['intents'])}")
+            with st.expander(f"#{len(st.session_state.history) - idx}: {entry.get('transcription', 'N/A')[:40]}..."):
+                st.write(f"**Time:** {entry.get('timestamp', 'N/A')}")
+                st.write(f"**Intents:** {', '.join(entry.get('intents', []))}")
+                st.write(f"**Actions:** {', '.join(entry.get('actions_taken', []))}")
                 st.write(f"**Status:** {entry.get('status', 'unknown')}")
                 if entry.get('results'):
-                    st.write(f"**Results:** {', '.join(entry['results'][:2])}")
+                    st.write(f"**Results:**")
+                    for result in entry.get('results', [])[:3]:
+                        st.write(f"  - {result[:100]}")
     else:
-        st.info("No history yet")
+        st.info("No history yet. Start by recording or uploading audio!")
 
 # Main content
 st.header("Audio Input")
@@ -136,13 +174,8 @@ if st.session_state.awaiting_confirmation and st.session_state.pending_request:
                         # Display results
                         st.success("✅ Action completed!")
                         
-                        # Add to history
-                        st.session_state.history.append({
-                            "transcription": result["transcription"],
-                            "intents": result["intents"],
-                            "status": "success",
-                            "results": [r["result"] for r in result["tool_results"]]
-                        })
+                        # Fetch updated history from server
+                        fetch_history()
                         
                         st.rerun()
                     else:
@@ -213,13 +246,8 @@ elif submit_button and audio_data:
                     st.subheader("Output")
                     st.markdown(result["response"])
                     
-                    # Add to history
-                    st.session_state.history.append({
-                        "transcription": result["transcription"],
-                        "intents": result["intents"],
-                        "status": "success",
-                        "results": [r["result"] for r in result["tool_results"]]
-                    })
+                    # Fetch updated history from server
+                    fetch_history()
             
             else:
                 error_data = response.json()

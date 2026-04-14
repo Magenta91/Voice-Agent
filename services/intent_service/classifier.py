@@ -5,10 +5,6 @@ from groq import Groq
 
 logger = logging.getLogger(__name__)
 
-def get_client():
-    """Get Groq client instance"""
-    return Groq(api_key=os.getenv("GROQ_API_KEY"))
-
 CLASSIFICATION_PROMPT = """You are an intent classifier for a voice-controlled AI agent.
 
 Analyze the user's message and classify it into one or more of these intents:
@@ -44,7 +40,9 @@ User: "Summarize this text and save it to summary.txt: Machine learning is a sub
 [{"label": "summarize_text", "parameters": {"filename": "summary.txt", "content": "Machine learning is a subset of AI", "language": null}}, {"label": "create_file", "parameters": {"filename": "summary.txt", "content": null, "language": null}}]
 
 User: "What is Docker?"
-[{"label": "general_chat", "parameters": {"filename": null, "content": null, "language": null}}]
+[{"label": "general_chat", "parameters": {"filename": null, "content": "What is Docker?", "language": null}}]
+
+IMPORTANT: For general_chat intent, ALWAYS set the "content" parameter to the full user message text.
 
 Now classify this message:
 """
@@ -63,7 +61,19 @@ async def classify_intent(text: str, session_id: str) -> dict:
     logger.info(f"Classifying intent for: {text[:100]}...")
     
     try:
-        client = get_client()
+        # Workaround for Groq SDK bug with proxies parameter
+        from groq import Groq
+        import groq._base_client
+        
+        # Monkey patch to remove proxies from kwargs
+        original_init = groq._base_client.SyncHttpxClientWrapper.__init__
+        def patched_init(self, *args, **kwargs):
+            kwargs.pop('proxies', None)
+            return original_init(self, *args, **kwargs)
+        groq._base_client.SyncHttpxClientWrapper.__init__ = patched_init
+        
+        client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+        
         response = client.chat.completions.create(
             model="llama-3.3-70b-versatile",
             messages=[
@@ -84,12 +94,17 @@ async def classify_intent(text: str, session_id: str) -> dict:
             # Validate structure
             if not isinstance(intents_data, list):
                 logger.warning("Response is not a list, defaulting to general_chat")
-                intents_data = [{"label": "general_chat", "parameters": {"filename": None, "content": None, "language": None}}]
+                intents_data = [{"label": "general_chat", "parameters": {"filename": None, "content": text, "language": None}}]
             
             # If empty list, default to general_chat
             if len(intents_data) == 0:
                 logger.warning("Empty intent list, defaulting to general_chat")
-                intents_data = [{"label": "general_chat", "parameters": {"filename": None, "content": None, "language": None}}]
+                intents_data = [{"label": "general_chat", "parameters": {"filename": None, "content": text, "language": None}}]
+            
+            # Post-process: ensure general_chat has content set to the user text
+            for intent in intents_data:
+                if intent["label"] == "general_chat" and not intent["parameters"].get("content"):
+                    intent["parameters"]["content"] = text
             
             return {
                 "intents": intents_data,
@@ -101,7 +116,7 @@ async def classify_intent(text: str, session_id: str) -> dict:
             logger.error(f"Failed to parse JSON response: {e}")
             # Graceful fallback
             return {
-                "intents": [{"label": "general_chat", "parameters": {"filename": None, "content": None, "language": None}}],
+                "intents": [{"label": "general_chat", "parameters": {"filename": None, "content": text, "language": None}}],
                 "session_id": session_id,
                 "raw_text": text
             }

@@ -23,10 +23,6 @@ logger = logging.getLogger(__name__)
 if not os.getenv("GROQ_API_KEY"):
     raise RuntimeError("GROQ_API_KEY environment variable is not set")
 
-def get_client():
-    """Get Groq client instance"""
-    return Groq(api_key=os.getenv("GROQ_API_KEY"))
-
 app = FastAPI(title="Tool Service", version="1.0.0")
 
 class ExecuteRequest(BaseModel):
@@ -66,9 +62,26 @@ async def execute(request: ExecuteRequest):
         
         elif intent == "general_chat":
             # Handle general chat inline
-            user_message = params.get("content", "Hello")
+            user_message = params.get("content")
             
-            client = get_client()
+            if not user_message:
+                logger.error("general_chat intent missing content parameter")
+                raise HTTPException(
+                    status_code=400,
+                    detail={"error": "general_chat requires content parameter", "status": "error"}
+                )
+            
+            # Workaround for Groq SDK bug
+            from groq import Groq
+            import groq._base_client
+            original_init = groq._base_client.SyncHttpxClientWrapper.__init__
+            def patched_init(self, *args, **kwargs):
+                kwargs.pop('proxies', None)
+                return original_init(self, *args, **kwargs)
+            groq._base_client.SyncHttpxClientWrapper.__init__ = patched_init
+            
+            client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+            
             response = client.chat.completions.create(
                 model="llama-3.3-70b-versatile",
                 messages=[
